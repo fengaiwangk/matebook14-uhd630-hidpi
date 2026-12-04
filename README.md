@@ -142,13 +142,34 @@ plutil -p ~/Library/Preferences/ByHost/com.apple.windowserver.*.plist \
 ```
 efi/DeviceProperties-gpu.plist   只含核显段，可直接对照自己的 config
 efi/config.plist.sanitized       整份 OpenCore 配置（序列号/MLB/UUID 已替换为占位符）
+efi/Kexts-清单.md                本机 31 个 kext 的版本与内核范围，照着去上游取
 display/DisplayProductID-8c02    显示 override，含 3:2 各档
+resource/MateBook14-UHD630-EFI-OC.zip   完整 EFI 包（OpenCore + Kexts + Drivers + ACPI + Tools）
+resource/matebook14-hidpi-hackintosh.zip  WorkBuddy 技能包，装上后可让 AI 直接按本文档排障
 scripts/patch-gpu-props.py       写入 framebuffer 参数
 scripts/make-override.py         生成显示 override
 scripts/setmode.swift            原生切分辨率（CG 配置事务）
 scripts/guard-revert.sh          定时自动回退，防花屏卡死
 docs/                            诊断时间线、失败清单、override 格式说明
 ```
+
+### 完整 EFI 包怎么用
+
+`resource/MateBook14-UHD630-EFI-OC.zip` 解压得到 `EFI/` 目录，结构与 OC 标准一致：
+
+```
+EFI/Boot/BOOTx64.efi
+EFI/OC/{config.plist,OpenCore.efi,ACPI,Kexts,Drivers,Tools,Resources}
+```
+
+**使用前必须做两件事**：
+
+1. 替换 `EFI/OC/config.plist` 里 `PlatformInfo → Generic` 的
+   `SystemSerialNumber` / `MLB` / `SystemUUID` / `ROM`（现在是 `PUT-YOUR-OWN-HERE`），
+   否则 iCloud / iMessage 会异常。用 GenSMBIOS 或 OCAT 生成自己的三码。
+2. 备份你现有的 EFI，并且保留一个能启动的 U 盘 EFI 作为兜底。
+
+包内已经包含本次修复的 framebuffer 参数和显示 override 对应的分辨率档位。
 
 ## 九、注意
 
