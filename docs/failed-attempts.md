@@ -47,3 +47,30 @@
 - 误判风险：以为「依赖 BetterDisplay」，或以为「系统没记住」
 - 正确判据：看 windowserver 偏好里的 `kCGDisplayPixelsHigh`，
   并以「App 未自启的情况下重启」为最终验证
+
+## 8. ⚠️ 最坑的一个：自己写的「保持分辨率」看门狗，每 3 分钟把屏切成标清
+
+- 背景：为了让分辨率重启后不丢，曾建了一个 launchd 任务
+  `com.user.displayfix`（`StartInterval = 180`），每 3 分钟调
+  `~/Library/Application Support/DisplayFix/displaymode` 把屏切回 1440×960
+- **Bug 在这行**：
+  ```c
+  if (CGDisplayModeGetPixelWidth(m)==tw) { hit = m; break; }   // tw=1440，应为 tpw=2880
+  ```
+  它要找「逻辑 1440 + 底图 2880」的高清档，却拿**底图**去比 **1440**，
+  于是每次选中的都是 **1x 标清**，并且因为 `CGCompleteDisplayConfiguration`
+  返回 0，日志写「已切换 err=0」，看起来完全成功
+- **症状**：用户在系统设置里选了高清，最多 3 分钟内画面自己变糊；
+  日志里全是 `已切换 -> 1440x960 px 1440`（`px 1440` 就是只有 1440 底图 = 标清）
+- **更隐蔽的连带伤害**：切换时用 `kCGConfigurePermanently`，会把
+  `~/Library/Preferences/ByHost/com.apple.windowserver.*.plist` 写成
+  `Height=960 / kCGDisplayPixelsHigh=960`，所以**有时重启后也不是高清**，
+  很容易误判成「系统不记分辨率」
+- **教训**：
+  1. 不要用「定时轮询 + 强制设模式」来维持分辨率。系统本来就会从 `ByHost` 恢复，
+     轮询只会和用户抢控制权
+  2. 任何自动切模式的脚本，**必须校验实际底图像素**
+     （`CGDisplayModeGetPixelWidth`），不能只看 `err=0`
+  3. 排查「分辨率自己变」的第一步：`launchctl list | grep -i display` 看有没有守护
+- 处置：`com.user.displayfix` / `com.user.hidpi-1440x960` / `com.user.hidpi-1344x896`
+  全部 bootout 并改名 `.disabled`，目录已加 `DO-NOT-RUN.txt`

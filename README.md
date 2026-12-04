@@ -219,10 +219,41 @@ swiftc -O scripts/setmode.swift -o ~/bin/setmode
 | `-igfxmpc`（像素时钟上限 450→675MHz） | 无效。能正常开机，花屏不变 |
 | 删掉 lspcon / hdmi20 属性 | 无效，且有破坏 HDMI 输出的风险 |
 | 把 `device-id` 改成 `0x3EA5` | 无效。平台 ID 是 0x3EA50009 时 device-id 仍是 0x3E9B |
-| 改 `target-default-ppmm` 想固定默认档 | **危险**：当场掉到 1x，HiDPI 直接丢失 |
+| 改 `target-default-ppmm` 时用「按比例硬算」的公式 | 会掉到 1x。它是**单调**的，只能用实测表（4.2 节）逐格微调 |
 | 「Gen9.5 管道缩放器 1.33× 极限」这个解释 | **错的**。1.556× 已实测可用 |
 
 更详细的失败记录见 `docs/failed-attempts.md`，完整诊断时间线见 `docs/diagnosis-log.md`。
+
+### 7.1 「高清忽然没了 / 分辨率自己跳」怎么查
+
+如果开机正常、用一会儿画面忽然变糊，或分辨率自己换档，**先查有没有自动切模式的守护进程**：
+
+```bash
+launchctl list | grep -iE "display|hidpi|setmode"
+ls -la ~/Library/LaunchAgents/ | grep -iE "display|hidpi"
+tail -20 ~/Library/Application\ Support/DisplayFix/apply.log 2>/dev/null
+```
+
+本机就踩过这个坑：早期写的「保持 1440×960」看门狗每 **180 秒**跑一次，
+里面的选模式逻辑把 `tpw` 写成了 `tw`，于是每次都切到 **1x 标清**，
+还因为 `CGCompleteDisplayConfiguration` 返回 0 而打印「已切换 err=0」。
+
+两个识别特征：
+
+- 日志里出现 `px 1440`（底图只有逻辑宽度的 1 倍 = 标清）
+- 会把 `ByHost` 记录写成 `kCGDisplayPixelsHigh = 960`，导致**重启后也不是高清**
+
+判断「当前到底是不是高清」不要看「UI Looks like」，要看**底图是否 = 逻辑 × 2**：
+
+```bash
+system_profiler SPDisplaysDataType | grep -E "Resolution|UI Looks"
+# 高清：Resolution 2880x1920 / UI Looks like 1440x960   ← 2880 = 1440×2 ✓
+# 标清：Resolution 1440x960  / UI Looks like 1440x960   ← 相等 = 1x ✗
+```
+
+**结论**：不要用「定时轮询 + 强制设模式」维持分辨率。系统自己会从 `ByHost` 恢复，
+轮询只会和用户抢控制权，而且一旦逻辑写错就会持续降级。我们已把三个这类守护
+（`com.user.displayfix`、`com.user.hidpi-1440x960`、`com.user.hidpi-1344x896`）全部停用。
 
 ## 八、文件说明
 
