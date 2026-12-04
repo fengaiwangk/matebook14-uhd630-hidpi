@@ -264,6 +264,7 @@ efi/Kexts-清单.md                本机 31 个 kext 的版本与内核范围�
 display/DisplayProductID-8c02    显示 override，含 3:2 各档
 docs/bios.md                     BIOS 设置清单 + 打开 DVMT 64MB 的完整步骤与回滚
 docs/wifi-handoff.md             Wi-Fi 接力 / 隔空投送（Intel 网卡方案）
+docs/iphone-mirroring.md         iPhone 镜像为什么不可用（缺 T2 的判定）与替代方案
 resource/MateBook14-UHD630-EFI-OC.zip   完整 EFI 包（OpenCore + Kexts + Drivers + ACPI + Tools）
 resource/forbiddenitlwm-0.7.0.zip       AWDL 驱动 + BTLEAdvFixup（接力/隔空投送用）
 resource/matebook14-hidpi-hackintosh.zip  WorkBuddy 技能包，装上后可让 AI 直接按本文档排障
@@ -350,7 +351,7 @@ system_profiler SPAirPortDataType | grep -iE "AirDrop|Auto Unlock"  # 期望 Sup
 |---|---|
 | 隔空投送（双向，约 20MB/s 量级） | 即时热点（连 iPhone 热点会超时） |
 | 接力 Handoff（双向） | 连续互通相机 |
-| 通用剪贴板 | iPhone 镜像（需 T2 / Apple 芯片） |
+| 通用剪贴板 | [iPhone 镜像](docs/iphone-mirroring.md)（需 T2 / Apple 芯片，硬件门槛） |
 | iMessage / Wi-Fi 推送 | 随航 Sidecar（Wi-Fi 下；USB 可以） |
 |  | 互联网共享 / 当热点；WPA3-only 网络 |
 

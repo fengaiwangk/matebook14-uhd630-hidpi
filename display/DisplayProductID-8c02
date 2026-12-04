@@ -13,21 +13,6 @@
 	<key>scale-resolutions</key>
 	<array>
 		<data>
-		AAAFoAAAA8AAAAAB
-		</data>
-		<data>
-		AAAFQAAAA4AAAAAB
-		</data>
-		<data>
-		AAAFAAAAA1QAAAAB
-		</data>
-		<data>
-		AAAEsAAAAyAAAAAB
-		</data>
-		<data>
-		AAAEOAAAAtAAAAAB
-		</data>
-		<data>
 		AAAIcAAABaAAAAAB
 		</data>
 		<data>
@@ -46,25 +31,25 @@
 		AAAIcAAABaAAAAAJ
 		</data>
 		<data>
-		AAAGkAAABGAAAAAB
-		</data>
-		<data>
 		AAANIAAACMAAAAAJ
 		</data>
 		<data>
-		AAAF3AAAA+gAAAAB
+		AAAJAAAABgAAAAAJ
+		</data>
+		<data>
+		AAAKjAAABwgAAAAJ
 		</data>
 		<data>
 		AAALuAAAB9AAAAAJ
 		</data>
 		<data>
-		AAAFRgAAA4QAAAAB
+		AAANgAAACQAAAAAJ
 		</data>
 		<data>
-		AAAKjAAABwgAAAAJ
+		AAAPAAAACgAAAAAJ
 		</data>
 	</array>
 	<key>target-default-ppmm</key>
-	<real>10.0699301</real>
+	<real>9.6671329</real>
 </dict>
 </plist>
