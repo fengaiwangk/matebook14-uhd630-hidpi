@@ -162,10 +162,27 @@ plutil -p ~/Library/Preferences/ByHost/com.apple.windowserver.*.plist \
 # 期望出现 Height = 1120 / kCGDisplayPixelsHigh = 2240
 ```
 
-**这套方案不需要 BetterDisplay 之类的 App 常驻**。分辨率由系统 override 提供，
+**这套方案不需要任何第三方 App（含 BetterDisplay）**。分辨率由系统 override 提供，
 `CGDisplayCopyAllDisplayModes` 能枚举到，系统设置里能直接选。
 
-⚠️ 一个容易误判的坑：**BetterDisplay 退出时会把分辨率还原成「原始模式」**。
+**重启实测（2026-12-04 15:35）**：BetterDisplay 未运行、不在登录项、没有任何自定义 LaunchAgent，
+开机后直接就是 `Resolution 3360 x 2240 / UI Looks like 1680 x 1120` —— 系统自己记住了该档。
+
+命令行切换也可以用 `scripts/setmode.swift`（走 `CGBeginDisplayConfiguration` 事务 + `.permanently` 提交，
+和系统设置面板内部同一条路径）：
+
+```bash
+swiftc -O scripts/setmode.swift -o ~/bin/setmode
+~/bin/setmode --list        # 列出全部档位（含 HiDPI 变体）
+~/bin/setmode --current     # 当前模式
+~/bin/setmode 3360 2240     # 切到 1680x1120 HiDPI
+```
+
+> ⚠️ 早期版本这里有个 bug：`CGBeginDisplayConfiguration(nil)` 的返回值被当成了配置引用，
+> 实际它返回的是 `CGError`，配置引用要通过 `&cfg` 取出。症状是「设置=0 但画面不动」。
+> 正确写法是先 `var cfg: CGDisplayConfigRef?`，再 `CGBeginDisplayConfiguration(&cfg)`。
+
+⚠️ 另一个容易误判的坑：**BetterDisplay 退出时会把分辨率还原成「原始模式」**。
 所以「退出后恢复了」不能证明「依赖它」，要判断是否真依赖，看重启后（App 未自启）是否还在该档。
 
 ## 七、实测无效的方向（别再试，我们替你都试过了）
