@@ -1,8 +1,11 @@
-# MateBook 14 黑苹果 HiDPI 花屏：从「只有 1344×896」到 1680×1120
+# MateBook 14 黑苹果：HiDPI 花屏打通 + BIOS DVMT 64MB + Intel 网卡接力
 
-> 华为 MateBook 14（KLVC-WXX9，i7-10510U / UHD 630 / 2160×1440 3:2 内屏）
+> 华为 MateBook 14（KLVC-WXX9，i7-10510U / UHD 630 / 2160×1440 3:2 内屏 / Intel AX201）
 > macOS 26.7.3 + OpenCore，WhateverGreen 1.7.1
-> 结果：**1680×1120 HiDPI（底图 3360×2240）正常显示**，1440×960 同时恢复可用
+>
+> - 显示：**1680×1120 HiDPI（底图 3360×2240）正常显示**，1440×960 同时恢复可用
+> - BIOS：**DVMT 预分配 32MB → 64MB** 的完整做法（含备份、回滚、风险）
+> - 网络：**Intel 网卡原生隔空投送 / 接力 / 通用剪贴板**，不用换博通拆机卡
 
 ---
 
@@ -14,28 +17,70 @@
 网上（包括远景的同机型帖）流传的说法是「这块屏只能到 1344×896，再高睡眠唤醒会雪花」。
 **这个说法是错的**——它是配置问题，不是屏幕极限。本文档把踩过的坑全部写出来，避免下一个人重复。
 
-## 二、⚠️ 前置条件：BIOS 必须先打开 DVMT 64MB
+## 二、⚠️ 前置条件：BIOS 必须先改
 
 **这一步不做，后面的参数全部白搭。**
 
-进 BIOS 高级设置，把 **DVMT Pre-Allocated 设为 64MB**。
-华为消费本默认隐藏该项，需要 `setup_var` 类工具写 UEFI 变量：
+### 2.1 要改哪些项
 
-| 机型 | 变量 | 值 |
+| 设置项 | 目标值 | 为什么 |
 |---|---|---|
-| MateBook 14（本机） | `0x107` | `02`（64MB） |
+| **DVMT Pre-Allocated** | **64MB** | HiDPI 底图要放得下，**下面 2.2 单独讲** |
+| Secure Boot | Disable | OpenCore 未签名，开着不引导 |
+| TPM / TCM / PTT | Disable | macOS 用不到，可能卡引导 |
+| Fingerprint | Disable | 无驱动，且干扰 I2C / 睡眠 |
+| OS Auto Recovery / 一键恢复 | Disable | 会重建分区，可能吃掉引导项 |
+| Other Wakeup Source | Disable | 否则合盖后被莫名唤醒 |
+| PXE / 网络启动 | Disable | 少一个无用项、少一次超时 |
+| Fast Boot | Disable | 否则引导菜单里 USB 键盘可能不认 |
 
-进系统后可以这样确认系统实际拿到的显存配额：
+> 华为消费本的 BIOS 界面里**看不到** CFG Lock / DVMT / VMD / Fast Boot 这些项，
+> 它们藏在 setup 变量里。CFG Lock 可以用 OpenCore 的 `AppleCpuPmCfgLock` / `AppleXcpmCfgLock` 绕过，
+> **但 DVMT 必须真改**，Quirk 兜不住。
+
+### 2.2 怎么打开 DVMT 64MB
+
+变量位置（`SaSetup` 区，Insyde BIOS）：
+
+| 偏移 | 含义 | 取值 |
+|---|---|---|
+| `0x107` | **DVMT Pre-Allocated** | `01`=32MB、**`02`=64MB**、`03`=96MB |
+| `0x108` | DVMT Total Gfx Mem | `01`=128M、`02`=256M、`03`=MAX —— **不要动** |
+
+做法（Windows + H2OUVE，完整步骤见 [`docs/bios.md`](docs/bios.md)）：
+
+```cmd
+mountvol Z: /S                       :: 挂载 EFI
+cd /d Z:\TOOLS\H2OUVE && WDFInst.exe :: 装驱动
+H2OUVE-W-GUIx64.exe                  :: File → Save BIOS 先备份！
+                                     :: File → Load → SaSetup → 跳 0x107
+                                     :: 01 改成 02 → File → Save
+```
+
+**三条铁律**：
+
+1. **先备份整个 BIOS**（`bios_backup.bin`，立刻复制到 U 盘），这是唯一的后悔药
+2. **只改 `0x107` 一个字节**，`0x108` 别碰
+3. 读出值不是 `01`（比如已经是 `02`/`03`，或是别的值）就**停手**，说明 BIOS 布局不同
+
+改完重启进 Windows 再 dump 一次，确认仍是 `02`（本机两次重启都保持）。
+
+进 macOS 后可以这样看系统实际拿到的配额：
 
 ```bash
 ioreg -l -w0 | grep -i "IOFBMemorySize"
 ```
 
-64MB DVMT 下，本机 `AppleIntelFramebuffer` 报的配额是 **256MB**。
+64MB DVMT 下本机报 **256MB**（仅供参考，最终以 `0x107 = 02` 为准）。
 
 > **关键认知**：DVMT 64MB 是**前提**，不是**解决方案**。
 > 只打开它、config 用老参数，2880×1920 照样花屏——我们就是这么被误导了半天的。
 > 必须「BIOS 64MB」+「config 里 fbmem 64MB」同时成立。
+
+### 2.3 风险
+
+写错地址可能开不了机。备份在手时，进 Windows 用 `H2OUVE → File → Load → bios_backup.bin → Save` 即可写回；
+完全黑屏时华为部分机型支持 Crisis Recovery（FAT32 U 盘放官方 BIOS，按 Win+B 上电，**成功率未验证**），兜底是售后刷 BIOS。
 
 ## 三、结论：真正起作用的是 framebuffer 参数组合
 
@@ -144,12 +189,16 @@ efi/DeviceProperties-gpu.plist   只含核显段，可直接对照自己的 conf
 efi/config.plist.sanitized       整份 OpenCore 配置（序列号/MLB/UUID 已替换为占位符）
 efi/Kexts-清单.md                本机 31 个 kext 的版本与内核范围，照着去上游取
 display/DisplayProductID-8c02    显示 override，含 3:2 各档
+docs/bios.md                     BIOS 设置清单 + 打开 DVMT 64MB 的完整步骤与回滚
+docs/wifi-handoff.md             Wi-Fi 接力 / 隔空投送（Intel 网卡方案）
 resource/MateBook14-UHD630-EFI-OC.zip   完整 EFI 包（OpenCore + Kexts + Drivers + ACPI + Tools）
+resource/forbiddenitlwm-0.7.0.zip       AWDL 驱动 + BTLEAdvFixup（接力/隔空投送用）
 resource/matebook14-hidpi-hackintosh.zip  WorkBuddy 技能包，装上后可让 AI 直接按本文档排障
 scripts/patch-gpu-props.py       写入 framebuffer 参数
 scripts/make-override.py         生成显示 override
 scripts/setmode.swift            原生切分辨率（CG 配置事务）
 scripts/guard-revert.sh          定时自动回退，防花屏卡死
+scripts/apply-airdrop.sh         一键加 ForbiddenItlwm + BTLEAdvFixup（带备份与版本校验）
 docs/                            诊断时间线、失败清单、override 格式说明
 ```
 
@@ -171,7 +220,74 @@ EFI/OC/{config.plist,OpenCore.efi,ACPI,Kexts,Drivers,Tools,Resources}
 
 包内已经包含本次修复的 framebuffer 参数和显示 override 对应的分辨率档位。
 
-## 九、注意
+## 九、Wi-Fi 接力 / 隔空投送（Intel 网卡，不用换博通卡）
+
+这台机器是 **Intel AX201（8086:2034）**。网上通行的说法是「想用隔空投送/接力必须换博通拆机卡」——
+**不用换**。本机实测 `awdl0` 已 UP，隔空投送、接力、通用剪贴板都通。
+
+| 驱动 | 上网 | 隔空投送 | 接力 | 通用剪贴板 |
+|---|---|---|---|---|
+| `itlwm.kext` + HeliPort | ✅ | ❌ | ❌ | ❌ |
+| `AirportItlwm.kext` | ✅ | ❌/半残 | ❌ | ❌ |
+| **`ForbiddenItlwm.kext`** | ✅ | ✅ 双向 | ✅ 双向 | ✅ |
+
+原理：隔空投送跑在 **AWDL** 上，原版 itlwm 没实现 AWDL，系统就不会建 `awdl0`。
+ForbiddenItlwm 是 AirportItlwm 的分叉，在 Intel 固件里加第二个 MAC 上下文专门跑 AWDL，
+和正常上网分时复用同一块射频；蓝牙侧再用 `BTLEAdvFixup` 打开 BLE 广播，iPhone 才能发现这台 Mac。
+
+### 可用组合（本机验证）
+
+| 组件 | 版本 |
+|---|---|
+| `Lilu` | 1.7.x |
+| `IntelBluetoothFirmware` | 2.5.0 |
+| `BlueToolFixup` | 2.7.1 |
+| **`BTLEAdvFixup`** | **0.9.9** |
+| **`ForbiddenItlwm`** | **0.7.0** |
+
+加载顺序：`Lilu → IntelBluetoothFirmware → BlueToolFixup → BTLEAdvFixup → ForbiddenItlwm`
+
+**必须禁用**：`IntelBTPatcher`（与 BTLEAdvFixup 钩同一函数，同开会崩）、
+`AirportItlwm` / `itlwm`（抢同一块网卡）、OCLP 的 Modern Wireless 补丁（留着 Wi-Fi 起不来）。
+
+**boot-args**：`-btleadv -ibtcompatbeta`
+0.7.0 起 AWDL 默认开，不需要旧版那串 `-itlawdl*`；若 `awdl0` 不出现再按上游 `docs/BOOT-FLAGS.md` 补。
+另外 `NVRAM → Delete` 里必须有 `boot-args`，否则旧参数残留会让人误判。
+
+### 装 + 验证
+
+```bash
+sudo diskutil mount disk0s5
+unzip resource/forbiddenitlwm-0.7.0-kexts.zip -d scripts/   # 得到 scripts/kexts/26、kexts/15
+sudo ./scripts/apply-airdrop.sh --efi /Volumes/OCBOOT --macos 26 --dry-run   # 先干跑
+sudo ./scripts/apply-airdrop.sh --efi /Volumes/OCBOOT --macos 26             # 正式写入
+# 重启后
+ifconfig awdl0                                                   # 期望 UP,RUNNING
+system_profiler SPAirPortDataType | grep -iE "AirDrop|Auto Unlock"  # 期望 Supported
+```
+
+蓝牙里显示 `Chipset: THIRD_PARTY_DONGLE / Vendor 0x004C (Apple)` 是**正常的**（Intel 固件伪装成 Apple）。
+
+系统侧还要：同一 Apple ID、Wi-Fi 与蓝牙都打开、**必须连着一个 Wi-Fi 网络**（只开不连会一直卡「等待」）、
+系统设置 → 通用 → 隔空投送与接力 → 打开接力。
+
+### 能用 / 不能用
+
+| ✅ 可用 | ❌ 不可用 |
+|---|---|
+| 隔空投送（双向，约 20MB/s 量级） | 即时热点（连 iPhone 热点会超时） |
+| 接力 Handoff（双向） | 连续互通相机 |
+| 通用剪贴板 | iPhone 镜像（需 T2 / Apple 芯片） |
+| iMessage / Wi-Fi 推送 | 随航 Sidecar（Wi-Fi 下；USB 可以） |
+|  | 互联网共享 / 当热点；WPA3-only 网络 |
+
+**代价与红线**：AWDL 与上网共用射频，会掉一点速；这是内核级 beta 驱动，可能 panic 或让这份 EFI 起不来，
+**一定用 U 盘 EFI 兜底测试**；**升级 macOS 前先去掉 `-btleadv` 启动一次**，否则增量更新可能失败；
+kext 必须用对应系统版本的 build（Tahoe 26 与 Sequoia 15 各一套），混用必挂。
+
+完整说明见 [`docs/wifi-handoff.md`](docs/wifi-handoff.md)。
+
+## 十、注意
 
 - **`config.plist.sanitized` 里的 SMBIOS 是占位符**，直接拿来用会掉 iCloud / iMessage。
   请自行用 GenSMBIOS 或 OCAT 生成一套属于你的三码，不要抄别人的。
@@ -179,11 +295,13 @@ EFI/OC/{config.plist,OpenCore.efi,ACPI,Kexts,Drivers,Tools,Resources}
 - BIOS 里 DVMT 改过之后不要再动，64MB 已是本机上限。
 - 本仓库只针对内屏 HiDPI 花屏，不涉及安全启动、USB 定制等其他课题。
 
-## 十、参考来源
+## 十一、参考来源
 
 - [WhateverGreen 文档（Intel HD 核显属性说明）](https://github.com/acidanthera/WhateverGreen/blob/master/Manual/FAQ.IntelHD.en.md)
 - [yxtxz/MateBook14-Hackintosh](https://github.com/yxtxz/MateBook14-Hackintosh)（同面板可用 EFI 参数来源）
 - [xzhih/one-key-hidpi](https://github.com/xzhih/one-key-hidpi)（显示 override 的格式参考）
+- [retropineaple/ForbiddenItlwm](https://github.com/retropineaple/ForbiddenItlwm)（Intel 网卡 AWDL / 隔空投送）
+- [OpenIntelWireless/itlwm](https://github.com/OpenIntelWireless/itlwm) 与 [IntelBluetoothFirmware](https://github.com/OpenIntelWireless/IntelBluetoothFirmware)
 - 远景论坛 MateBook 14 相关帖子（1344×896 上限说法的出处）
 
 ## License
