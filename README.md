@@ -255,6 +255,11 @@ system_profiler SPDisplaysDataType | grep -E "Resolution|UI Looks"
 轮询只会和用户抢控制权，而且一旦逻辑写错就会持续降级。我们已把三个这类守护
 （`com.user.displayfix`、`com.user.hidpi-1440x960`、`com.user.hidpi-1344x896`）全部停用。
 
+**关于「打开显示器设置面板会不会跳档」**：面板会按 `target-default-ppmm` 重算一次并回写
+`ByHost`，但只要 `ppmm` 已经对齐你想要的档，算出来还是同一档。实测（2026-12-04）：
+面板打开 6 秒再关闭，全程 `2880x1920 / 1440x960` 无变化，只读监视日志零新增。
+如果打开面板就跳档，说明 `ppmm` 指向了别的档位，那才是需要修的地方。
+
 ## 八、文件说明
 
 ```
