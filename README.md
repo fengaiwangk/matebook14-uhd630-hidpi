@@ -11,9 +11,33 @@
 内屏在 HiDPI 下只要调到 **1440×960 及以上**（底图 2880×1920），满屏就是彩色竖条 / 雪花点 / 撕裂，
 只能用 1344×896 及更低的档位。
 
-社区里的说法是「这块屏只能到 1344×896，再高睡眠唤醒会雪花」。本仓库证明，**这是配置问题，不是屏幕极限**。
+网上（包括远景的同机型帖）流传的说法是「这块屏只能到 1344×896，再高睡眠唤醒会雪花」。
+**这个说法是错的**——它是配置问题，不是屏幕极限。本文档把踩过的坑全部写出来，避免下一个人重复。
 
-## 二、结论：真正起作用的是 framebuffer 参数组合
+## 二、⚠️ 前置条件：BIOS 必须先打开 DVMT 64MB
+
+**这一步不做，后面的参数全部白搭。**
+
+进 BIOS 高级设置，把 **DVMT Pre-Allocated 设为 64MB**。
+华为消费本默认隐藏该项，需要 `setup_var` 类工具写 UEFI 变量：
+
+| 机型 | 变量 | 值 |
+|---|---|---|
+| MateBook 14（本机） | `0x107` | `02`（64MB） |
+
+进系统后可以这样确认系统实际拿到的显存配额：
+
+```bash
+ioreg -l -w0 | grep -i "IOFBMemorySize"
+```
+
+64MB DVMT 下，本机 `AppleIntelFramebuffer` 报的配额是 **256MB**。
+
+> **关键认知**：DVMT 64MB 是**前提**，不是**解决方案**。
+> 只打开它、config 用老参数，2880×1920 照样花屏——我们就是这么被误导了半天的。
+> 必须「BIOS 64MB」+「config 里 fbmem 64MB」同时成立。
+
+## 三、结论：真正起作用的是 framebuffer 参数组合
 
 `DeviceProperties → PciRoot(0x0)/Pci(0x2,0x0)`：
 
@@ -29,9 +53,9 @@
 **最容易踩的坑**：把 `stolenmem` 和 `fbmem` 填反（64 / 48）。
 填反之后 2880×1920 必花屏，而且看起来特别像「显存不够」，会让人一路去调 BIOS DVMT，越走越远。
 
-正确是 **stolen 48M + fbmem 64M**，且 `device-id` 保持 `0x3E9B`。
+正确是 **stolen 48M + fbmem 64M**，且 `device-id` 保持 `0x3E9B`（平台 ID 换了，device-id 不跟着换）。
 
-## 三、分辨率档位（系统级，非虚拟屏）
+## 四、分辨率档位（系统级，不是虚拟屏）
 
 写 macOS 的显示 override：
 
@@ -56,10 +80,10 @@
 
 用 `scripts/make-override.py` 生成，不要手写十六进制。
 
-## 四、操作步骤
+## 五、操作步骤
 
 ```bash
-# 0. 挂载 EFI（内置盘 EFI 在本机是 disk0s5，请按实际调整）
+# 0. BIOS 先打开 DVMT 64MB（见第二节），然后：
 osascript -e 'do shell script "diskutil mount disk0s5" with administrator privileges'
 
 # 1. 套用 framebuffer 参数（自动备份 + 回读校验）
@@ -80,7 +104,7 @@ swiftc -O scripts/setmode.swift -o /tmp/setmode && /tmp/setmode 3360 2240
 切换时如果担心花屏，用 `scripts/guard-revert.sh 3360 2240 90` 起一个定时回退：
 90 秒内没执行 `touch /tmp/mode-test-ok` 就自动退回去。
 
-## 五、验证是否真的生效、是否持久
+## 六、验证是否生效、是否持久
 
 ```bash
 # 当前值
@@ -96,11 +120,14 @@ plutil -p ~/Library/Preferences/ByHost/com.apple.windowserver.*.plist \
 **这套方案不需要 BetterDisplay 之类的 App 常驻**。分辨率由系统 override 提供，
 `CGDisplayCopyAllDisplayModes` 能枚举到，系统设置里能直接选。
 
-## 六、实测无效的方向（别再试）
+⚠️ 一个容易误判的坑：**BetterDisplay 退出时会把分辨率还原成「原始模式」**。
+所以「退出后恢复了」不能证明「依赖它」，要判断是否真依赖，看重启后（App 未自启）是否还在该档。
+
+## 七、实测无效的方向（别再试，我们替你都试过了）
 
 | 尝试 | 结果 |
 |---|---|
-| BIOS DVMT 调到 64MB（`0x107=02`） | 无效。系统实际拿到 256MB 显存，2880×1920 照样花屏 |
+| BIOS DVMT 调到 64MB（`0x107=02`）**单独做** | 无效。系统实际拿到 256MB 显存，2880×1920 照样花屏 |
 | `framebuffer-stolenmem` 加到 64MB | 无效，且与 BIOS 保留区冲突 |
 | `-igfxmpc`（像素时钟上限 450→675MHz） | 无效。能正常开机，花屏不变 |
 | 删掉 lspcon / hdmi20 属性 | 无效，且有破坏 HDMI 输出的风险 |
@@ -110,7 +137,7 @@ plutil -p ~/Library/Preferences/ByHost/com.apple.windowserver.*.plist \
 
 更详细的失败记录见 `docs/failed-attempts.md`，完整诊断时间线见 `docs/diagnosis-log.md`。
 
-## 七、文件说明
+## 八、文件说明
 
 ```
 efi/DeviceProperties-gpu.plist   只含核显段，可直接对照自己的 config
@@ -123,15 +150,15 @@ scripts/guard-revert.sh          定时自动回退，防花屏卡死
 docs/                            诊断时间线、失败清单、override 格式说明
 ```
 
-## 八、注意
+## 九、注意
 
 - **`config.plist.sanitized` 里的 SMBIOS 是占位符**，直接拿来用会掉 iCloud / iMessage。
   请自行用 GenSMBIOS 或 OCAT 生成一套属于你的三码，不要抄别人的。
 - 改 EFI 前务必备份，并保留一个能启动的 U 盘 EFI 兜底。
-- BIOS 里 DVMT 改过之后不要再动。
+- BIOS 里 DVMT 改过之后不要再动，64MB 已是本机上限。
 - 本仓库只针对内屏 HiDPI 花屏，不涉及安全启动、USB 定制等其他课题。
 
-## 九、参考来源
+## 十、参考来源
 
 - [WhateverGreen 文档（Intel HD 核显属性说明）](https://github.com/acidanthera/WhateverGreen/blob/master/Manual/FAQ.IntelHD.en.md)
 - [yxtxz/MateBook14-Hackintosh](https://github.com/yxtxz/MateBook14-Hackintosh)（同面板可用 EFI 参数来源）

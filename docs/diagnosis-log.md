@@ -31,6 +31,9 @@
 
 ## 结论
 
+0. **前置条件：BIOS 的 DVMT 必须打开到 64MB（本机 `0x107` = `02`）**。
+   它是前提不是解药——单独打开时花屏照旧，但少了它，config 里的 fbmem 64MB 也配不成。
+   给同款机器做配置时，这一条最容易被漏掉。
 1. 花屏与显存容量无关：BIOS 64MB DVMT + 系统实际 256MB 显存下仍花屏。
 2. 花屏与像素时钟无关：`-igfxmpc` 无效。
 3. **花屏由 framebuffer 参数组合决定**：`stolenmem 48M + fbmem 64M + platform 0x3EA50009 + device-id 0x3E9B` 时，
